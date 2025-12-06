@@ -55,6 +55,10 @@ npm start
 
 O bot criará todas as tabelas automaticamente na primeira execução.
 
+## Hospedagem na Render
+
+Para hospedar na Render, veja o guia completo em [RENDER_DEPLOY.md](RENDER_DEPLOY.md)
+
 ## Requisitos
 
 - Node.js 16.0.0 ou superior
@@ -66,4 +70,4 @@ MIT - Sinta-se livre para usar e modificar.
 
 ## Autor
 
-Hokase
+SoOHokase__

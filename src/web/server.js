@@ -13,7 +13,7 @@ const logger = require('../utils/logger');
 
 function createWebServer(client) {
     const app = express();
-    const PORT = process.env.WEB_PORT || 3000;
+    const PORT = process.env.PORT || process.env.WEB_PORT || 3000;
     const WEB_URL = process.env.WEB_URL || `http://localhost:${PORT}`;
 
     app.use(cors());
@@ -424,7 +424,8 @@ function createWebServer(client) {
         res.sendFile(path.join(__dirname, 'public', 'erro.html'));
     });
 
-    const server = app.listen(PORT, () => {
+    // Render requer binding em 0.0.0.0 para receber requisições
+    const server = app.listen(PORT, '0.0.0.0', () => {
         logger.success(`Servidor web iniciado na porta ${PORT}`);
         logger.info(`URL do site: ${WEB_URL}`);
     });
