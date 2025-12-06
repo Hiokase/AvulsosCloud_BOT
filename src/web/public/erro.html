@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Erro no Registro - By Hokase</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+    <div class="container">
+        <div class="card error-card">
+            <div class="error-icon">❌</div>
+            <h1>Erro no Registro</h1>
+            <div id="errorMessage">
+                <p>Ocorreu um erro ao processar seu registro.</p>
+                <p class="info">Entre em contato com a administração do servidor.</p>
+            </div>
+        </div>
+    </div>
+    
+    <script>
+        const urlParams = new URLSearchParams(window.location.search);
+        const motivo = urlParams.get('motivo');
+        const errorMessages = {
+            'codigo-invalido': 'Código inválido ou expirado. Solicite um novo código no Discord.',
+            'ip-banido': 'Seu IP está banido. Entre em contato com a administração.',
+            'vpn-detectado': 'VPN/Proxy detectado. Desative sua VPN para continuar.',
+            'provedor-bloqueado': 'Seu provedor de internet está bloqueado.',
+            'erro-interno': 'Erro interno do servidor. Tente novamente mais tarde.'
+        };
+        
+        if (motivo && errorMessages[motivo]) {
+            document.getElementById('errorMessage').innerHTML = `
+                <p>${errorMessages[motivo]}</p>
+            `;
+        }
+    </script>
+</body>
+</html>
+

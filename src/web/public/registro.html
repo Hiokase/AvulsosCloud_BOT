@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Registro - By Hokase</title>
+    <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+    <div class="container">
+        <div class="card">
+            <div class="header">
+                <div class="logo">🔒</div>
+                <h1>Registro By Hokase</h1>
+                <p>Digite seu código de verificação</p>
+            </div>
+            
+            <div id="alert" class="alert" style="display: none;"></div>
+            
+            <form id="registroForm">
+                <div class="input-group">
+                    <label for="code">Código de Verificação</label>
+                    <input 
+                        type="text" 
+                        id="code" 
+                        name="code" 
+                        placeholder="Digite seu código"
+                        maxlength="16"
+                        required
+                        autocomplete="off"
+                        autofocus
+                    >
+                </div>
+                
+                <button type="submit" class="btn-primary" id="submitBtn">
+                    <span id="btnText">Validar Código</span>
+                    <span id="btnLoader" class="loader" style="display: none;"></span>
+                </button>
+            </form>
+            
+            <div class="footer">
+                <p>Sistema seguro • Certifique-se de estar conectado ao Discord</p>
+            </div>
+        </div>
+    </div>
+    
+    <script src="/js/registro.js"></script>
+</body>
+</html>
+
