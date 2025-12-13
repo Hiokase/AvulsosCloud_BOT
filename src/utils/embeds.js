@@ -49,7 +49,35 @@ async function createEmbed(data = {}, guildId = null) {
             embed.setImage(data.image);
         }
     }
-    if (data.fields) embed.addFields(data.fields);
+    if (data.fields && Array.isArray(data.fields)) {
+        // Valida e filtra fields inválidos antes de adicionar
+        const validFields = data.fields
+            .filter(field => {
+                // Valida se é um objeto com name e value
+                if (!field || typeof field !== 'object') return false;
+                if (!field.name || typeof field.name !== 'string') return false;
+                if (field.value === null || field.value === undefined) return false;
+                
+                // Valida tamanhos máximos do Discord
+                const name = String(field.name).trim();
+                const value = String(field.value).trim();
+                
+                if (name.length === 0 || name.length > 256) return false;
+                if (value.length === 0 || value.length > 1024) return false;
+                
+                return true;
+            })
+            .map(field => ({
+                name: String(field.name).trim().substring(0, 256),
+                value: String(field.value).trim().substring(0, 1024),
+                inline: field.inline === true
+            }));
+        
+        // Limita a 25 fields (limite do Discord)
+        if (validFields.length > 0) {
+            embed.addFields(validFields.slice(0, 25));
+        }
+    }
 
     return embed;
 }

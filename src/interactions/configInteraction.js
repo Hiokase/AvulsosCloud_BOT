@@ -59,6 +59,7 @@ async function applyPresenceLocal(client, presence) {
 }
 
 const configMessageCache = new Map();
+const configPageHistory = new Map(); // Cache para histórico de páginas
 
 function cacheConfigMessage(interaction, configType) {
     if (interaction.message) {
@@ -67,6 +68,114 @@ function cacheConfigMessage(interaction, configType) {
             channelId: interaction.channel.id,
             configType: configType
         });
+        
+        // Salva o histórico da página
+        if (!configPageHistory.has(interaction.guild.id)) {
+            configPageHistory.set(interaction.guild.id, []);
+        }
+        const history = configPageHistory.get(interaction.guild.id);
+        const lastPage = history[history.length - 1];
+        if (lastPage !== configType) {
+            history.push(configType);
+            // Mantém apenas os últimos 10 itens do histórico
+            if (history.length > 10) {
+                history.shift();
+            }
+        }
+    }
+}
+
+async function goBackToPreviousPage(interaction, client) {
+    const history = configPageHistory.get(interaction.guild.id);
+    if (!history || history.length === 0) {
+        await showMainMenu(interaction);
+        return;
+    }
+    
+    // Remove a página atual do histórico
+    history.pop();
+    
+    // Pega a página anterior
+    const previousPage = history.length > 0 ? history[history.length - 1] : null;
+    
+    if (previousPage === 'page_1' || previousPage === null) {
+        await showMainMenu(interaction);
+    } else if (previousPage === 'page_2') {
+        await showMainMenuPage2(interaction);
+    } else {
+        const { getGuildConfig } = require('../utils/getConfig');
+        const guildConfig = await getGuildConfig(interaction.guild.id);
+        
+        switch (previousPage) {
+            case 'tickets':
+                await showTicketsConfig(interaction, guildConfig);
+                break;
+            case 'registro':
+                await showRegistroConfig(interaction, guildConfig);
+                break;
+            case 'avaliacoes':
+                await showAvaliacoesConfig(interaction, guildConfig);
+                break;
+            case 'ofertas':
+                await showOfertasConfig(interaction, guildConfig);
+                break;
+            case 'logs':
+                await showLogsConfig(interaction, guildConfig);
+                break;
+            case 'cargos':
+                await showCargosConfig(interaction, guildConfig);
+                break;
+            case 'cores':
+                await showCoresConfig(interaction, guildConfig);
+                break;
+            case 'rodape':
+                await showRodapeConfig(interaction, guildConfig);
+                break;
+            case 'api':
+                await showApiConfig(interaction, guildConfig);
+                break;
+            case 'presence':
+                await showPresenceConfig(interaction, guildConfig, client);
+                break;
+            case 'moderacao':
+                await showModeracaoConfig(interaction, guildConfig);
+                break;
+            case 'automod':
+                await showAutomodConfig(interaction, guildConfig);
+                break;
+            case 'levels':
+                await showLevelsConfig(interaction, guildConfig);
+                break;
+            case 'economy':
+                await showEconomyConfig(interaction, guildConfig);
+                break;
+            case 'giveaway':
+                await showGiveawayConfig(interaction, guildConfig);
+                break;
+            case 'sugestoes':
+                await showSugestoesConfig(interaction, guildConfig);
+                break;
+            case 'lembretes':
+                await showLembretesConfig(interaction, guildConfig);
+                break;
+            case 'enquetes':
+                await showEnquetesConfig(interaction, guildConfig);
+                break;
+            case 'welcome':
+                await showWelcomeConfig(interaction, guildConfig);
+                break;
+            case 'leave':
+                await showLeaveConfig(interaction, guildConfig);
+                break;
+            case 'birthday':
+                await showBirthdayConfig(interaction, guildConfig);
+                break;
+            case 'advanced_logs':
+                await showAdvancedLogsConfig(interaction, guildConfig);
+                break;
+            default:
+                await showMainMenu(interaction);
+        }
     }
 }
 
@@ -161,7 +270,7 @@ async function handleConfigButton(interaction, client) {
     const configType = customId.replace('config_', '');
 
     if (configType === 'back') {
-        await showMainMenu(interaction);
+        await goBackToPreviousPage(interaction, client);
         return;
     }
 
@@ -175,6 +284,20 @@ async function handleConfigButton(interaction, client) {
         return;
     }
 
+    // Handles specific buttons that need special treatment
+    if (customId.startsWith('config_moderacao_') || 
+        customId.startsWith('config_automod_') || 
+        customId.startsWith('config_levels_') || 
+        customId.startsWith('config_economy_') || 
+        customId.startsWith('config_sugestoes_') || 
+        customId.startsWith('config_welcome_') || 
+        customId.startsWith('config_leave_') || 
+        customId.startsWith('config_birthday_') || 
+        customId.startsWith('config_advanced_logs_')) {
+        await handleConfigSpecificButton(interaction, customId);
+        return;
+    }
+    
     if (customId.includes('_') && !['tickets', 'registro', 'avaliacoes', 'ofertas', 'logs', 'cargos', 'cores', 'rodape', 'api', 'presence', 'moderacao', 'automod', 'levels', 'economy', 'giveaway', 'sugestoes', 'lembretes', 'enquetes', 'welcome', 'leave', 'birthday', 'advanced_logs'].includes(configType) && !customId.startsWith('config_registro_') && !customId.startsWith('config_presence_')) {
         await handleConfigSpecificButton(interaction, customId);
         return;
@@ -266,7 +389,8 @@ async function handleConfigButton(interaction, client) {
 }
 
 async function handleConfigSpecificButton(interaction, customId) {
-    if (customId === 'config_tickets_category') {
+    try {
+        if (customId === 'config_tickets_category') {
         const modal = new ModalBuilder()
             .setCustomId('config_tickets_category_modal')
             .setTitle('Configurar Categoria de Tickets')
@@ -457,11 +581,14 @@ async function handleConfigSpecificButton(interaction, customId) {
             levels: { ...levelsConfig, enabled: newState }
         });
         
+        clearCache(interaction.guild.id);
         await interaction.reply({
             embeds: [await successEmbed(`Sistema de levels ${newState ? 'ativado' : 'desativado'}.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'levels');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'levels').catch(() => {});
+        }, 500);
     } else if (customId === 'config_welcome_toggle') {
         const { getGuildConfig } = require('../utils/getConfig');
         const GuildConfig = require('../database/models/GuildConfig');
@@ -474,11 +601,14 @@ async function handleConfigSpecificButton(interaction, customId) {
             welcome: { ...welcomeConfig, enabled: newState }
         });
         
+        clearCache(interaction.guild.id);
         await interaction.reply({
             embeds: [await successEmbed(`Sistema de boas-vindas ${newState ? 'ativado' : 'desativado'}.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'welcome');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'welcome').catch(() => {});
+        }, 500);
     } else if (customId === 'config_leave_toggle') {
         const { getGuildConfig } = require('../utils/getConfig');
         const GuildConfig = require('../database/models/GuildConfig');
@@ -491,11 +621,14 @@ async function handleConfigSpecificButton(interaction, customId) {
             leave: { ...leaveConfig, enabled: newState }
         });
         
+        clearCache(interaction.guild.id);
         await interaction.reply({
             embeds: [await successEmbed(`Sistema de saída ${newState ? 'ativado' : 'desativado'}.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'leave');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'leave').catch(() => {});
+        }, 500);
     } else if (customId === 'config_birthday_toggle') {
         const { getGuildConfig } = require('../utils/getConfig');
         const GuildConfig = require('../database/models/GuildConfig');
@@ -508,11 +641,14 @@ async function handleConfigSpecificButton(interaction, customId) {
             birthday: { ...birthdayConfig, enabled: newState }
         });
         
+        clearCache(interaction.guild.id);
         await interaction.reply({
             embeds: [await successEmbed(`Sistema de aniversário ${newState ? 'ativado' : 'desativado'}.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'birthday');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'birthday').catch(() => {});
+        }, 500);
     } else if (customId === 'config_advanced_logs_toggle') {
         const { getGuildConfig } = require('../utils/getConfig');
         const GuildConfig = require('../database/models/GuildConfig');
@@ -525,11 +661,354 @@ async function handleConfigSpecificButton(interaction, customId) {
             logs: { ...logsConfig, enabled: newState }
         });
         
+        clearCache(interaction.guild.id);
         await interaction.reply({
             embeds: [await successEmbed(`Sistema de logs avançados ${newState ? 'ativado' : 'desativado'}.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'advanced_logs');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'advanced_logs').catch(() => {});
+        }, 500);
+    } else if (customId === 'config_moderacao_mute_role') {
+        const modal = new ModalBuilder()
+            .setCustomId('config_moderacao_mute_role_modal')
+            .setTitle('Configurar Cargo de Mute')
+            .addComponents(
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId('role_id')
+                        .setLabel('ID do Cargo')
+                        .setStyle(TextInputStyle.Short)
+                        .setPlaceholder('Cole o ID do cargo aqui')
+                        .setRequired(true)
+                )
+            );
+        await interaction.showModal(modal);
+    } else if (customId === 'config_moderacao_auto_punish') {
+        const modal = new ModalBuilder()
+            .setCustomId('config_moderacao_auto_punish_modal')
+            .setTitle('Configurar Auto-Punição')
+            .addComponents(
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId('max_warns')
+                        .setLabel('Número de Warns')
+                        .setStyle(TextInputStyle.Short)
+                        .setPlaceholder('Ex: 3')
+                        .setRequired(true)
+                ),
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId('action')
+                        .setLabel('Ação (kick/ban/none)')
+                        .setStyle(TextInputStyle.Short)
+                        .setPlaceholder('kick, ban ou none')
+                        .setRequired(true)
+                )
+            );
+        await interaction.showModal(modal);
+    } else if (customId === 'config_automod_word_filter') {
+        const modal = new ModalBuilder()
+            .setCustomId('config_automod_word_filter_add_modal')
+            .setTitle('Adicionar Palavra ao Filtro')
+            .addComponents(
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId('word')
+                        .setLabel('Palavra')
+                        .setStyle(TextInputStyle.Short)
+                        .setPlaceholder('Palavra a ser filtrada')
+                        .setRequired(true)
+                ),
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId('action')
+                        .setLabel('Ação (delete/warn/mute)')
+                        .setStyle(TextInputStyle.Short)
+                        .setPlaceholder('delete, warn ou mute')
+                        .setRequired(false)
+                )
+            );
+        await interaction.showModal(modal);
+    } else if (customId === 'config_automod_anti_spam') {
+        const { getGuildConfig } = require('../utils/getConfig');
+        const guildConfig = await getGuildConfig(interaction.guild.id);
+        const automodConfig = guildConfig?.automod || {};
+        const antiSpam = automodConfig.antiSpam || {};
+        const modal = new ModalBuilder()
+            .setCustomId('config_automod_anti_spam_settings_modal')
+            .setTitle('Configurar Anti-Spam')
+            .addComponents(
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId('threshold')
+                        .setLabel('Threshold (mensagens)')
+                        .setStyle(TextInputStyle.Short)
+                        .setPlaceholder('Ex: 5')
+                        .setValue((antiSpam.threshold || 5).toString())
+                        .setRequired(true)
+                ),
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId('time_window')
+                        .setLabel('Janela de Tempo (segundos)')
+                        .setStyle(TextInputStyle.Short)
+                        .setPlaceholder('Ex: 10')
+                        .setValue((antiSpam.timeWindow || 10).toString())
+                        .setRequired(true)
+                ),
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId('action')
+                        .setLabel('Ação (delete/warn/mute)')
+                        .setStyle(TextInputStyle.Short)
+                        .setPlaceholder('delete, warn ou mute')
+                        .setValue(antiSpam.action || 'delete')
+                        .setRequired(false)
+                )
+            );
+        await interaction.showModal(modal);
+    } else if (customId === 'config_automod_anti_link') {
+        const modal = new ModalBuilder()
+            .setCustomId('config_automod_anti_link_roles_modal')
+            .setTitle('Configurar Anti-Links')
+            .addComponents(
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId('role_ids')
+                        .setLabel('IDs dos Cargos Permitidos')
+                        .setStyle(TextInputStyle.Paragraph)
+                        .setPlaceholder('123456789, 987654321 (separados por vírgula)')
+                        .setRequired(true)
+                )
+            );
+        await interaction.showModal(modal);
+    } else if (customId === 'config_levels_channel') {
+        const modal = new ModalBuilder()
+            .setCustomId('config_levels_channel_modal')
+            .setTitle('Configurar Canal de Level Up')
+            .addComponents(
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId('channel_id')
+                        .setLabel('ID do Canal')
+                        .setStyle(TextInputStyle.Short)
+                        .setPlaceholder('Cole o ID do canal aqui')
+                        .setRequired(true)
+                )
+            );
+        await interaction.showModal(modal);
+    } else if (customId === 'config_levels_settings') {
+        const { getGuildConfig } = require('../utils/getConfig');
+        const guildConfig = await getGuildConfig(interaction.guild.id);
+        const levelsConfig = guildConfig?.levels || {};
+        const modal = new ModalBuilder()
+            .setCustomId('config_levels_settings_modal')
+            .setTitle('Configurar Settings de Levels')
+            .addComponents(
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId('cooldown')
+                        .setLabel('Cooldown (segundos)')
+                        .setStyle(TextInputStyle.Short)
+                        .setPlaceholder('Ex: 60')
+                        .setValue((levelsConfig.cooldown || 60).toString())
+                        .setRequired(true)
+                ),
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId('min_xp')
+                        .setLabel('XP Mínimo')
+                        .setStyle(TextInputStyle.Short)
+                        .setPlaceholder('Ex: 15')
+                        .setValue((levelsConfig.minXP || 15).toString())
+                        .setRequired(true)
+                ),
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId('max_xp')
+                        .setLabel('XP Máximo')
+                        .setStyle(TextInputStyle.Short)
+                        .setPlaceholder('Ex: 25')
+                        .setValue((levelsConfig.maxXP || 25).toString())
+                        .setRequired(true)
+                )
+            );
+        await interaction.showModal(modal);
+    } else if (customId === 'config_economy_daily') {
+        const modal = new ModalBuilder()
+            .setCustomId('config_economy_daily_modal')
+            .setTitle('Configurar Recompensa Diária')
+            .addComponents(
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId('amount')
+                        .setLabel('Quantidade de Moedas')
+                        .setStyle(TextInputStyle.Short)
+                        .setPlaceholder('Ex: 100')
+                        .setRequired(true)
+                )
+            );
+        await interaction.showModal(modal);
+    } else if (customId === 'config_economy_shop') {
+        const { getGuildConfig } = require('../utils/getConfig');
+        const guildConfig = await getGuildConfig(interaction.guild.id);
+        const economyConfig = guildConfig?.economy || {};
+        const modal = new ModalBuilder()
+            .setCustomId('config_economy_shop_modal')
+            .setTitle('Configurar Loja')
+            .addComponents(
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId('enabled')
+                        .setLabel('Ativar/Desativar (sim/não)')
+                        .setStyle(TextInputStyle.Short)
+                        .setPlaceholder('sim ou não')
+                        .setValue(economyConfig.shopEnabled ? 'sim' : 'não')
+                        .setRequired(true)
+                )
+            );
+        await interaction.showModal(modal);
+    } else if (customId === 'config_sugestoes_channel') {
+        const modal = new ModalBuilder()
+            .setCustomId('config_sugestoes_channel_modal')
+            .setTitle('Configurar Canal de Sugestões')
+            .addComponents(
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId('channel_id')
+                        .setLabel('ID do Canal')
+                        .setStyle(TextInputStyle.Short)
+                        .setPlaceholder('Cole o ID do canal aqui')
+                        .setRequired(true)
+                )
+            );
+        await interaction.showModal(modal);
+    } else if (customId === 'config_welcome_channel') {
+        const modal = new ModalBuilder()
+            .setCustomId('config_welcome_channel_modal')
+            .setTitle('Configurar Canal de Boas-Vindas')
+            .addComponents(
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId('channel_id')
+                        .setLabel('ID do Canal')
+                        .setStyle(TextInputStyle.Short)
+                        .setPlaceholder('Cole o ID do canal aqui')
+                        .setRequired(true)
+                )
+            );
+        await interaction.showModal(modal);
+    } else if (customId === 'config_welcome_message') {
+        const { getGuildConfig } = require('../utils/getConfig');
+        const guildConfig = await getGuildConfig(interaction.guild.id);
+        const welcomeConfig = guildConfig?.welcome || {};
+        const modal = new ModalBuilder()
+            .setCustomId('config_welcome_message_modal')
+            .setTitle('Configurar Mensagem de Boas-Vindas')
+            .addComponents(
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId('message')
+                        .setLabel('Mensagem')
+                        .setStyle(TextInputStyle.Paragraph)
+                        .setPlaceholder('Use {user} para mencionar o usuário, {server} para o nome do servidor')
+                        .setValue(welcomeConfig.message || '')
+                        .setRequired(true)
+                )
+            );
+        await interaction.showModal(modal);
+    } else if (customId === 'config_leave_channel') {
+        const modal = new ModalBuilder()
+            .setCustomId('config_leave_channel_modal')
+            .setTitle('Configurar Canal de Saída')
+            .addComponents(
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId('channel_id')
+                        .setLabel('ID do Canal')
+                        .setStyle(TextInputStyle.Short)
+                        .setPlaceholder('Cole o ID do canal aqui')
+                        .setRequired(true)
+                )
+            );
+        await interaction.showModal(modal);
+    } else if (customId === 'config_leave_message') {
+        const { getGuildConfig } = require('../utils/getConfig');
+        const guildConfig = await getGuildConfig(interaction.guild.id);
+        const leaveConfig = guildConfig?.leave || {};
+        const modal = new ModalBuilder()
+            .setCustomId('config_leave_message_modal')
+            .setTitle('Configurar Mensagem de Saída')
+            .addComponents(
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId('message')
+                        .setLabel('Mensagem')
+                        .setStyle(TextInputStyle.Paragraph)
+                        .setPlaceholder('Use {user} para mencionar o usuário, {server} para o nome do servidor')
+                        .setValue(leaveConfig.message || '')
+                        .setRequired(true)
+                )
+            );
+        await interaction.showModal(modal);
+    } else if (customId === 'config_birthday_channel') {
+        const modal = new ModalBuilder()
+            .setCustomId('config_birthday_channel_modal')
+            .setTitle('Configurar Canal de Aniversário')
+            .addComponents(
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId('channel_id')
+                        .setLabel('ID do Canal')
+                        .setStyle(TextInputStyle.Short)
+                        .setPlaceholder('Cole o ID do canal aqui')
+                        .setRequired(true)
+                )
+            );
+        await interaction.showModal(modal);
+    } else if (customId === 'config_advanced_logs_channel') {
+        const modal = new ModalBuilder()
+            .setCustomId('config_advanced_logs_channel_modal')
+            .setTitle('Configurar Canal de Logs')
+            .addComponents(
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId('channel_id')
+                        .setLabel('ID do Canal')
+                        .setStyle(TextInputStyle.Short)
+                        .setPlaceholder('Cole o ID do canal aqui')
+                        .setRequired(true)
+                )
+            );
+        await interaction.showModal(modal);
+    } else if (customId === 'config_advanced_logs_events') {
+        const { getGuildConfig } = require('../utils/getConfig');
+        const guildConfig = await getGuildConfig(interaction.guild.id);
+        const logsConfig = guildConfig?.logs || {};
+        const events = logsConfig.events || [];
+        const modal = new ModalBuilder()
+            .setCustomId('config_advanced_logs_events_modal')
+            .setTitle('Configurar Eventos de Log')
+            .addComponents(
+                new ActionRowBuilder().addComponents(
+                    new TextInputBuilder()
+                        .setCustomId('events')
+                        .setLabel('Eventos (separados por vírgula)')
+                        .setStyle(TextInputStyle.Paragraph)
+                        .setPlaceholder('messageDelete, messageUpdate, memberJoin, memberLeave, etc')
+                        .setValue(events.join(', '))
+                        .setRequired(true)
+                )
+            );
+        await interaction.showModal(modal);
+    }
+    } catch (error) {
+        console.error(`Erro ao processar botão ${customId}:`, error);
+        await interaction.reply({
+            content: 'Ocorreu um erro ao processar esta ação. Tente novamente.',
+            flags: MessageFlags.Ephemeral
+        }).catch(() => {});
     }
 }
 
@@ -553,9 +1032,10 @@ async function handleCoresSelect(interaction) {
 }
 
 async function handleConfigModal(interaction, client) {
-    const customId = interaction.customId;
+    try {
+        const customId = interaction.customId;
 
-    if (customId.startsWith('config_tickets_category_modal')) {
+        if (customId.startsWith('config_tickets_category_modal')) {
         await handleTicketsModal(interaction);
     } else if (customId.startsWith('config_tickets_save_modal')) {
         await handleTicketsModal(interaction);
@@ -595,10 +1075,17 @@ async function handleConfigModal(interaction, client) {
         await handleLeaveModal(interaction);
     } else if (customId.startsWith('config_birthday_') && customId.endsWith('_modal')) {
         await handleBirthdayModal(interaction);
-    } else if (customId.startsWith('config_advanced_logs_') && customId.endsWith('_modal')) {
+    } else if (customId === 'config_advanced_logs_channel_modal' || customId === 'config_advanced_logs_events_modal') {
         await handleAdvancedLogsModal(interaction);
     } else if (customId.startsWith('config_automod_') && customId.endsWith('_modal')) {
         await handleAutomodModal(interaction);
+    }
+    } catch (error) {
+        console.error(`Erro ao processar modal ${interaction.customId}:`, error);
+        await interaction.reply({
+            content: 'Ocorreu um erro ao processar esta ação. Tente novamente.',
+            flags: MessageFlags.Ephemeral
+        }).catch(() => {});
     }
 }
 
@@ -676,6 +1163,7 @@ async function showMainMenu(interaction) {
         );
 
     await interaction.update({ embeds: [embed], components: [row1, row2, row3] });
+    cacheConfigMessage(interaction, 'page_1');
 }
 
 async function showMainMenuPage2(interaction) {
@@ -764,6 +1252,7 @@ async function showMainMenuPage2(interaction) {
         );
 
     await interaction.update({ embeds: [embed], components: [row1, row2, row3, row4] });
+    cacheConfigMessage(interaction, 'page_2');
 }
 
 async function showTicketsConfig(interaction, guildConfig) {
@@ -1221,7 +1710,9 @@ async function handleTicketsModal(interaction) {
             embeds: [await successEmbed(`Categoria de tickets configurada para ${channel}.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'tickets');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'tickets').catch(() => {});
+        }, 500);
     } else if (customId === 'config_tickets_save_modal') {
         const channel = interaction.guild.channels.cache.get(channelId);
 
@@ -1238,7 +1729,9 @@ async function handleTicketsModal(interaction) {
             embeds: [await successEmbed(`Canal de salvar tickets configurado para ${channel}.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'tickets');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'tickets').catch(() => {});
+        }, 500);
     }
 }
 
@@ -1262,13 +1755,9 @@ async function handleTicketsTeamRoleModal(interaction) {
         flags: MessageFlags.Ephemeral
     });
     
-    setImmediate(async () => {
-        try {
-            await updateConfigMessage(interaction, 'tickets');
-        } catch (error) {
-            console.error('Erro ao atualizar embed de tickets:', error);
-        }
-    });
+    setTimeout(() => {
+        updateConfigMessage(interaction, 'tickets').catch(() => {});
+    }, 500);
 }
 
 async function handleTicketsMentionRolesModal(interaction) {
@@ -1297,13 +1786,9 @@ async function handleTicketsMentionRolesModal(interaction) {
         flags: MessageFlags.Ephemeral
     });
     
-    setImmediate(async () => {
-        try {
-            await updateConfigMessage(interaction, 'tickets');
-        } catch (error) {
-            console.error('Erro ao atualizar embed de tickets:', error);
-        }
-    });
+    setTimeout(() => {
+        updateConfigMessage(interaction, 'tickets').catch(() => {});
+    }, 500);
 }
 
 async function handleAvaliacoesModal(interaction) {
@@ -1323,7 +1808,9 @@ async function handleAvaliacoesModal(interaction) {
             embeds: [await successEmbed(`Canal de avaliações configurado para ${channel}.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'avaliacoes');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'avaliacoes').catch(() => {});
+        }, 500);
 }
 
 async function handleOfertasModal(interaction) {
@@ -1343,7 +1830,9 @@ async function handleOfertasModal(interaction) {
             embeds: [await successEmbed(`Canal de ofertas configurado para ${channel}.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'ofertas');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'ofertas').catch(() => {});
+        }, 500);
 }
 
 async function handleLogsModal(interaction) {
@@ -1363,7 +1852,9 @@ async function handleLogsModal(interaction) {
             embeds: [await successEmbed(`Canal de log de auto-role configurado para ${channel}.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'logs');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'logs').catch(() => {});
+        }, 500);
 }
 
 async function handleCargosModal(interaction) {
@@ -1383,7 +1874,9 @@ async function handleCargosModal(interaction) {
             embeds: [await successEmbed(`Cargo de staff configurado para ${role}.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'cargos');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'cargos').catch(() => {});
+        }, 500);
 }
 
 async function handleCoresModal(interaction) {
@@ -1404,7 +1897,9 @@ async function handleCoresModal(interaction) {
             embeds: [await successEmbed(`Cor ${colorType} configurada para ${colorValue}.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'cores');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'cores').catch(() => {});
+        }, 500);
 }
 
 async function handleRodapeModal(interaction) {
@@ -1428,7 +1923,9 @@ async function handleRodapeModal(interaction) {
             embeds: [await successEmbed('Rodapé configurado com sucesso!', interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'rodape');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'rodape').catch(() => {});
+        }, 500);
     } catch (error) {
         console.error('Erro ao processar modal de rodapé:', error);
         if (!interaction.replied && !interaction.deferred) {
@@ -1453,7 +1950,9 @@ async function handleApiModal(interaction) {
             embeds: [await successEmbed('Configuração da API atualizada com sucesso!', interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'api');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'api').catch(() => {});
+        }, 500);
 }
 
 async function handleRegistroSpecificButton(interaction, customId) {
@@ -1711,6 +2210,7 @@ async function handleRegistroSpecificButton(interaction, customId) {
     } else if (customId === 'config_registro_antivpn') {
         const settings = await RegistroSettings.get(interaction.guild.id);
         await RegistroSettings.update(interaction.guild.id, { antiVpnEnabled: !settings.anti_vpn_enabled });
+        clearCache(interaction.guild.id);
         await interaction.reply({
             embeds: [await successEmbed(`Anti-VPN ${!settings.anti_vpn_enabled ? 'ativado' : 'desativado'} com sucesso.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
@@ -1721,6 +2221,7 @@ async function handleRegistroSpecificButton(interaction, customId) {
     } else if (customId === 'config_registro_bloqueador') {
         const settings = await RegistroSettings.get(interaction.guild.id);
         await RegistroSettings.update(interaction.guild.id, { providerBlockerEnabled: !settings.provider_blocker_enabled });
+        clearCache(interaction.guild.id);
         await interaction.reply({
             embeds: [await successEmbed(`Bloqueador de provedor ${!settings.provider_blocker_enabled ? 'ativado' : 'desativado'} com sucesso.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
@@ -1807,6 +2308,7 @@ async function handleRegistroModal(interaction) {
     } else if (customId === 'config_registro_url_modal') {
         const url = interaction.fields.getTextInputValue('url');
         await RegistroSettings.update(interaction.guild.id, { webUrl: url });
+        clearCache(interaction.guild.id);
         await interaction.reply({
             embeds: [await successEmbed(`URL do site configurada para: ${url}`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
@@ -1823,6 +2325,7 @@ async function handleRegistroModal(interaction) {
             });
         }
         await RegistroSettings.update(interaction.guild.id, { codeExpiryMinutes: minutes });
+        clearCache(interaction.guild.id);
         await interaction.reply({
             embeds: [await successEmbed(`Tempo de expiração configurado para ${minutes} minutos.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
@@ -1844,6 +2347,7 @@ async function handleRegistroModal(interaction) {
         
         blockedProviders.push(provedor);
         await RegistroSettings.update(interaction.guild.id, { blockedProviders });
+        clearCache(interaction.guild.id);
         await interaction.reply({
             embeds: [await successEmbed(`Provedor "${provedor}" adicionado à lista de bloqueados.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
@@ -1865,6 +2369,7 @@ async function handleRegistroModal(interaction) {
         
         const updated = blockedProviders.filter(p => p !== provedor);
         await RegistroSettings.update(interaction.guild.id, { blockedProviders: updated });
+        clearCache(interaction.guild.id);
         await interaction.reply({
             embeds: [await successEmbed(`Provedor "${provedor}" removido da lista de bloqueados.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
@@ -2204,14 +2709,10 @@ async function handlePresenceModal(interaction, client) {
                     }
                 });
                 
-                
-                setImmediate(async () => {
-                    try {
-                        await updateConfigMessage(interaction, 'presence');
-                    } catch (updateError) {
-                        logger.warning(`[PRESENCE MODAL] Erro ao atualizar embed: ${updateError.message}`);
-                    }
-                });
+                clearCache(interaction.guild.id);
+                setTimeout(() => {
+                    updateConfigMessage(interaction, 'presence').catch(() => {});
+                }, 500);
             } catch (dbError) {
                 logger.error(`[PRESENCE MODAL] ERRO ao criar presence no banco:`);
                 logger.error(`  - Mensagem: ${dbError.message}`);
@@ -2293,14 +2794,10 @@ async function handlePresenceModal(interaction, client) {
                     logger.error(`Erro ao responder: ${err.message}`);
                 });
                 
-                
-                setImmediate(async () => {
-                    try {
-                        await updateConfigMessage(interaction, 'presence');
-                    } catch (updateError) {
-                        logger.warning(`[PRESENCE MODAL] Erro ao atualizar embed: ${updateError.message}`);
-                    }
-                });
+                clearCache(interaction.guild.id);
+                setTimeout(() => {
+                    updateConfigMessage(interaction, 'presence').catch(() => {});
+                }, 500);
             } catch (error) {
                 logger.error(`Erro ao atualizar presence: ${error.message}`);
                 if (error.stack) {
@@ -2476,15 +2973,10 @@ async function deletePresence(interaction, presenceId, client) {
             flags: MessageFlags.Ephemeral
         });
         
-        
-        setImmediate(async () => {
-            try {
-                await updateConfigMessage(interaction, 'presence');
-            } catch (updateError) {
-                const logger = require('../utils/logger');
-                logger.warning(`[PRESENCE] Erro ao atualizar embed: ${updateError.message}`);
-            }
-        });
+        clearCache(interaction.guild.id);
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'presence').catch(() => {});
+        }, 500);
     } catch (error) {
         await interaction.reply({
             embeds: [await errorEmbed(`Erro ao deletar presence: ${error.message}`, interaction.guild.id)],
@@ -2522,25 +3014,15 @@ async function togglePresence(interaction, presenceId, client) {
             flags: MessageFlags.Ephemeral
         });
         
+        clearCache(interaction.guild.id);
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'presence').catch(() => {});
+        }, 500);
         
-        setImmediate(async () => {
-            try {
-                await updateConfigMessage(interaction, 'presence');
-            } catch (updateError) {
-                const logger = require('../utils/logger');
-                logger.warning(`[PRESENCE] Erro ao atualizar embed: ${updateError.message}`);
-            }
-        });
-        
-        
-        setImmediate(async () => {
-            try {
-                await updateConfigMessage(interaction, 'presence');
-            } catch (updateError) {
-                const logger = require('../utils/logger');
-                logger.warning(`[PRESENCE] Erro ao atualizar embed: ${updateError.message}`);
-            }
-        });
+        clearCache(interaction.guild.id);
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'presence').catch(() => {});
+        }, 500);
     } catch (error) {
         await interaction.reply({
             embeds: [await errorEmbed(`Erro ao alterar presence: ${error.message}`, interaction.guild.id)],
@@ -3137,11 +3619,14 @@ async function handleModeracaoModal(interaction) {
             moderation: { ...moderationConfig, muteRoleId: roleId }
         });
 
+        clearCache(interaction.guild.id);
         await interaction.reply({
             embeds: [await successEmbed(`Cargo de mute configurado para ${role}.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'moderacao');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'moderacao').catch(() => {});
+        }, 500);
     } else if (customId === 'config_moderacao_auto_punish_modal') {
         const maxWarns = parseInt(interaction.fields.getTextInputValue('max_warns'));
         const action = interaction.fields.getTextInputValue('action').toLowerCase();
@@ -3166,11 +3651,14 @@ async function handleModeracaoModal(interaction) {
             moderation: { ...moderationConfig, maxWarns, autoAction: action }
         });
 
+        clearCache(interaction.guild.id);
         await interaction.reply({
             embeds: [await successEmbed(`Auto-punição configurada: ${action} após ${maxWarns} warns.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'moderacao');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'moderacao').catch(() => {});
+        }, 500);
     }
 }
 
@@ -3197,11 +3685,14 @@ async function handleLevelsModal(interaction) {
             levels: { ...levelsConfig, levelUpChannel: channelId }
         });
 
+        clearCache(interaction.guild.id);
         await interaction.reply({
             embeds: [await successEmbed(`Canal de level up configurado para ${channel}.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'levels');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'levels').catch(() => {});
+        }, 500);
     } else if (customId === 'config_levels_settings_modal') {
         const cooldown = parseInt(interaction.fields.getTextInputValue('cooldown'));
         const minXP = parseInt(interaction.fields.getTextInputValue('min_xp'));
@@ -3227,11 +3718,14 @@ async function handleLevelsModal(interaction) {
             levels: { ...levelsConfig, cooldown, minXP, maxXP }
         });
 
+        clearCache(interaction.guild.id);
         await interaction.reply({
             embeds: [await successEmbed('Configurações de levels atualizadas!', interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'levels');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'levels').catch(() => {});
+        }, 500);
     }
 }
 
@@ -3257,11 +3751,29 @@ async function handleEconomyModal(interaction) {
             economy: { ...economyConfig, dailyAmount: amount }
         });
 
+        clearCache(interaction.guild.id);
         await interaction.reply({
             embeds: [await successEmbed(`Recompensa diária configurada para ${amount} moedas.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'economy');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'economy').catch(() => {});
+        }, 500);
+    } else if (customId === 'config_economy_shop_modal') {
+        const enabled = interaction.fields.getTextInputValue('enabled')?.toLowerCase() === 'true' || interaction.fields.getTextInputValue('enabled')?.toLowerCase() === 'sim';
+        const guildConfig = await getGuildConfig(interaction.guild.id);
+        const economyConfig = guildConfig?.economy || {};
+        await GuildConfig.createOrUpdate(interaction.guild.id, {
+            economy: { ...economyConfig, shopEnabled: enabled }
+        });
+        clearCache(interaction.guild.id);
+        await interaction.reply({
+            embeds: [await successEmbed(`Loja ${enabled ? 'ativada' : 'desativada'}.`, interaction.guild.id)],
+            flags: MessageFlags.Ephemeral
+        });
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'economy').catch(() => {});
+        }, 500);
     }
 }
 
@@ -3288,11 +3800,14 @@ async function handleSugestoesModal(interaction) {
             channels: { ...channels, suggestions: channelId }
         });
 
+        clearCache(interaction.guild.id);
         await interaction.reply({
             embeds: [await successEmbed(`Canal de sugestões configurado para ${channel}.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'sugestoes');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'sugestoes').catch(() => {});
+        }, 500);
     }
 }
 
@@ -3319,11 +3834,14 @@ async function handleWelcomeModal(interaction) {
             welcome: { ...welcomeConfig, channelId }
         });
 
+        clearCache(interaction.guild.id);
         await interaction.reply({
             embeds: [await successEmbed(`Canal de boas-vindas configurado para ${channel}.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'welcome');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'welcome').catch(() => {});
+        }, 500);
     } else if (customId === 'config_welcome_message_modal') {
         const message = interaction.fields.getTextInputValue('message') || '';
         const dmMessage = interaction.fields.getTextInputValue('dm_message') || '';
@@ -3339,11 +3857,14 @@ async function handleWelcomeModal(interaction) {
             }
         });
 
+        clearCache(interaction.guild.id);
         await interaction.reply({
             embeds: [await successEmbed('Mensagem de boas-vindas configurada!', interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'welcome');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'welcome').catch(() => {});
+        }, 500);
     }
 }
 
@@ -3370,11 +3891,14 @@ async function handleLeaveModal(interaction) {
             leave: { ...leaveConfig, channelId }
         });
 
+        clearCache(interaction.guild.id);
         await interaction.reply({
             embeds: [await successEmbed(`Canal de saída configurado para ${channel}.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'leave');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'leave').catch(() => {});
+        }, 500);
     } else if (customId === 'config_leave_message_modal') {
         const message = interaction.fields.getTextInputValue('message') || '';
 
@@ -3384,11 +3908,14 @@ async function handleLeaveModal(interaction) {
             leave: { ...leaveConfig, message }
         });
 
+        clearCache(interaction.guild.id);
         await interaction.reply({
             embeds: [await successEmbed('Mensagem de saída configurada!', interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'leave');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'leave').catch(() => {});
+        }, 500);
     }
 }
 
@@ -3415,11 +3942,14 @@ async function handleBirthdayModal(interaction) {
             birthday: { ...birthdayConfig, channelId }
         });
 
+        clearCache(interaction.guild.id);
         await interaction.reply({
             embeds: [await successEmbed(`Canal de aniversário configurado para ${channel}.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'birthday');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'birthday').catch(() => {});
+        }, 500);
     }
 }
 
@@ -3446,11 +3976,32 @@ async function handleAdvancedLogsModal(interaction) {
             logs: { ...logsConfig, channelId }
         });
 
+        clearCache(interaction.guild.id);
         await interaction.reply({
             embeds: [await successEmbed(`Canal de logs configurado para ${channel}.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'advanced_logs');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'advanced_logs').catch(() => {});
+        }, 500);
+    } else if (customId === 'config_advanced_logs_events_modal') {
+        const eventsStr = interaction.fields.getTextInputValue('events');
+        const events = eventsStr.split(',').map(e => e.trim()).filter(e => e);
+        const validEvents = ['messageDelete', 'messageUpdate', 'memberJoin', 'memberLeave', 'memberUpdate', 'roleCreate', 'roleDelete', 'roleUpdate', 'channelCreate', 'channelDelete', 'channelUpdate', 'guildUpdate'];
+        const filteredEvents = events.filter(e => validEvents.includes(e));
+        const guildConfig = await getGuildConfig(interaction.guild.id);
+        const logsConfig = guildConfig?.logs || {};
+        await GuildConfig.createOrUpdate(interaction.guild.id, {
+            logs: { ...logsConfig, events: filteredEvents }
+        });
+        clearCache(interaction.guild.id);
+        await interaction.reply({
+            embeds: [await successEmbed(`Eventos de log configurados: ${filteredEvents.length} evento(s).`, interaction.guild.id)],
+            flags: MessageFlags.Ephemeral
+        });
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'advanced_logs').catch(() => {});
+        }, 500);
     }
 }
 
@@ -3487,11 +4038,14 @@ async function handleAutomodModal(interaction) {
             automod: { ...automodConfig, wordFilterEnabled: true }
         });
 
+        clearCache(interaction.guild.id);
         await interaction.reply({
             embeds: [await successEmbed(`Palavra "${word}" adicionada ao filtro.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'automod');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'automod').catch(() => {});
+        }, 500);
     } else if (customId === 'config_automod_word_filter_remove_modal') {
         const word = interaction.fields.getTextInputValue('word')?.toLowerCase();
 
@@ -3504,11 +4058,14 @@ async function handleAutomodModal(interaction) {
 
         await WordFilter.delete(interaction.guild.id, word);
 
+        clearCache(interaction.guild.id);
         await interaction.reply({
             embeds: [await successEmbed(`Palavra "${word}" removida do filtro.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'automod');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'automod').catch(() => {});
+        }, 500);
     } else if (customId === 'config_automod_anti_spam_settings_modal') {
         const threshold = parseInt(interaction.fields.getTextInputValue('threshold'));
         const timeWindow = parseInt(interaction.fields.getTextInputValue('time_window'));
@@ -3540,11 +4097,14 @@ async function handleAutomodModal(interaction) {
             }
         });
 
+        clearCache(interaction.guild.id);
         await interaction.reply({
             embeds: [await successEmbed('Configurações de anti-spam atualizadas!', interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'automod');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'automod').catch(() => {});
+        }, 500);
     } else if (customId === 'config_automod_anti_link_roles_modal') {
         const roleIdsStr = interaction.fields.getTextInputValue('role_ids');
         const roleIds = roleIdsStr.split(',').map(id => id.trim()).filter(id => id);
@@ -3565,11 +4125,14 @@ async function handleAutomodModal(interaction) {
             }
         });
 
+        clearCache(interaction.guild.id);
         await interaction.reply({
             embeds: [await successEmbed(`Anti-links configurado. ${validRoles.length} cargo(s) permitido(s).`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'automod');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'automod').catch(() => {});
+        }, 500);
     }
 }
 

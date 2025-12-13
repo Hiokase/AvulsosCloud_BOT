@@ -62,6 +62,40 @@ function createWebServer(client) {
 
             await RegistroCode.updateIP(code, ipAddress, userAgent);
 
+            // Verifica se o usuário já está vinculado (possui os cargos)
+            const registroConfig = await require('../database/models/RegistroConfig').get(registroCode.guild_id);
+            if (registroConfig && registroConfig.roles && registroConfig.roles.length > 0) {
+                const guild = client.guilds.cache.get(registroCode.guild_id);
+                if (guild) {
+                    try {
+                        const member = await guild.members.fetch(registroCode.user_id).catch(() => null);
+                        if (member) {
+                            const roles = registroConfig.roles.map(roleId => guild.roles.cache.get(roleId)).filter(role => role);
+                            const hasRoles = roles.some(role => member.roles.cache.has(role.id));
+                            
+                            if (hasRoles) {
+                                logger.warning(`[REGISTRO] Usuário ${member.user.tag} já possui os cargos - marcando código como usado`);
+                                await RegistroCode.markAsUsed(code);
+                                
+                                await RegistroLog.create({
+                                    userId: registroCode.user_id,
+                                    guildId: registroCode.guild_id,
+                                    code: code,
+                                    ipAddress: ipAddress,
+                                    userAgent: userAgent,
+                                    status: 'blocked',
+                                    blockedReason: 'Usuário já está vinculado (possui os cargos de registro)'
+                                });
+                                
+                                return res.redirect('/erro?motivo=ja-vinculado');
+                            }
+                        }
+                    } catch (error) {
+                        logger.error(`Erro ao verificar cargos do usuário: ${error.message}`);
+                    }
+                }
+            }
+
             const bannedIP = await BannedIP.get(ipAddress);
             if (bannedIP) {
                 await RegistroLog.create({
@@ -229,11 +263,19 @@ function createWebServer(client) {
         let member = null;
         let rolesAssigned = [];
         let rolesFailed = [];
+        let code = null;
+        let ipAddress = null;
+        let userAgent = null;
+        let acceptLanguage = null;
+        let referer = null;
         
         try {
-            const { code } = req.body;
+            code = req.body?.code;
             const requestInfo = extractRequestInfo(req);
-            const { ipAddress, userAgent, acceptLanguage, referer } = requestInfo;
+            ipAddress = requestInfo.ipAddress;
+            userAgent = requestInfo.userAgent;
+            acceptLanguage = requestInfo.acceptLanguage;
+            referer = requestInfo.referer;
 
             logger.info(`[REGISTRO] Iniciando processo de registro - Code: ${code}, IP: ${ipAddress}`);
 
@@ -320,6 +362,27 @@ function createWebServer(client) {
                 });
 
                 return res.json({ success: false, error: 'Nenhum cargo válido encontrado' });
+            }
+
+            // Verifica se o usuário já possui os cargos de registro
+            const hasRoles = roles.some(role => member.roles.cache.has(role.id));
+            if (hasRoles) {
+                logger.warning(`[REGISTRO] Usuário ${member.user.tag} já possui os cargos de registro`);
+                
+                // Marca o código como usado
+                await RegistroCode.markAsUsed(code);
+                
+                await RegistroLog.create({
+                    userId: registroCode.user_id,
+                    guildId: registroCode.guild_id,
+                    code: code,
+                    ipAddress: ipAddress,
+                    userAgent: userAgent,
+                    status: 'blocked',
+                    blockedReason: 'Usuário já está vinculado (possui os cargos de registro)'
+                });
+
+                return res.json({ success: false, error: 'Você já está vinculado a este servidor. Se você já possui os cargos de registro, não é necessário se registrar novamente.' });
             }
 
             // Adiciona cargos um por um para evitar erro "Received one or more errors"
@@ -435,31 +498,54 @@ function createWebServer(client) {
                 ? `${ipInfo.latitude}, ${ipInfo.longitude}` 
                 : 'N/A';
             
+            // Função helper para validar e truncar field values
+            const validateFieldValue = (value, maxLength = 1024) => {
+                if (!value || value === null || value === undefined) return 'N/A';
+                const str = String(value);
+                return str.length > maxLength ? str.substring(0, maxLength - 3) + '...' : str;
+            };
+
+            const validateFieldName = (name, maxLength = 256) => {
+                if (!name || name === null || name === undefined) return 'Campo';
+                const str = String(name);
+                return str.length > maxLength ? str.substring(0, maxLength - 3) + '...' : str;
+            };
+
+            const rolesText = roles.filter(r => rolesAssigned.includes(r.id)).map(role => `• ${role.name}`).join('\n') || 'Nenhum';
+            
             const fields = [
-                { name: '👤 Usuário', value: `${member.user.tag}\n<@${member.user.id}>`, inline: true },
-                { name: '📅 Data/Hora', value: `<t:${timestamp}:F>\n<t:${timestamp}:R>`, inline: true },
-                { name: '🔑 Código', value: `\`${code}\``, inline: true },
-                { name: '🌐 IP Address', value: ipAddress || 'N/A', inline: true },
-                { name: '🌍 Localização', value: locationText, inline: true },
-                { name: '🗺️ Coordenadas', value: coordinatesText, inline: true },
-                { name: '🔒 VPN/Proxy/Tor', value: vpnStatus, inline: true },
-                { name: '📡 Provedor/ISP', value: ipInfo.isp || ipInfo.organization || vpnCheck.provider || 'N/A', inline: true },
-                { name: '🏢 Organização', value: ipInfo.organization || ipInfo.asnName || 'N/A', inline: true },
-                { name: '🔢 ASN', value: ipInfo.asn || 'N/A', inline: true },
-                { name: '⏰ Fuso Horário', value: ipInfo.timezone || 'N/A', inline: true },
-                { name: '💱 Moeda', value: ipInfo.currency ? `${ipInfo.currencySymbol || ''} ${ipInfo.currencyName || ipInfo.currency}` : 'N/A', inline: true },
-                { name: '📊 Fraud Score', value: fraudScoreText, inline: true },
-                { name: '💻 User-Agent', value: userAgent ? userAgent.substring(0, 100) : 'N/A', inline: false },
-                { name: '🌐 Idioma', value: acceptLanguageValue.split(',')[0] || 'N/A', inline: true },
-                { name: '🔗 Referer', value: refererValue !== 'Direto' ? refererValue.substring(0, 80) : refererValue, inline: true },
-                { name: '👥 Cargos Recebidos', value: roles.filter(r => rolesAssigned.includes(r.id)).map(role => `• ${role.name}`).join('\n') || 'Nenhum', inline: false }
+                { name: validateFieldName('👤 Usuário'), value: validateFieldValue(`${member.user.tag}\n<@${member.user.id}>`), inline: true },
+                { name: validateFieldName('📅 Data/Hora'), value: validateFieldValue(`<t:${timestamp}:F>\n<t:${timestamp}:R>`), inline: true },
+                { name: validateFieldName('🔑 Código'), value: validateFieldValue(`\`${code}\``), inline: true },
+                { name: validateFieldName('🌐 IP Address'), value: validateFieldValue(ipAddress), inline: true },
+                { name: validateFieldName('🌍 Localização'), value: validateFieldValue(locationText), inline: true },
+                { name: validateFieldName('🗺️ Coordenadas'), value: validateFieldValue(coordinatesText), inline: true },
+                { name: validateFieldName('🔒 VPN/Proxy/Tor'), value: validateFieldValue(vpnStatus), inline: true },
+                { name: validateFieldName('📡 Provedor/ISP'), value: validateFieldValue(ipInfo.isp || ipInfo.organization || vpnCheck.provider), inline: true },
+                { name: validateFieldName('🏢 Organização'), value: validateFieldValue(ipInfo.organization || ipInfo.asnName), inline: true },
+                { name: validateFieldName('🔢 ASN'), value: validateFieldValue(ipInfo.asn), inline: true },
+                { name: validateFieldName('⏰ Fuso Horário'), value: validateFieldValue(ipInfo.timezone), inline: true },
+                { name: validateFieldName('💱 Moeda'), value: validateFieldValue(ipInfo.currency ? `${ipInfo.currencySymbol || ''} ${ipInfo.currencyName || ipInfo.currency}` : null), inline: true },
+                { name: validateFieldName('📊 Fraud Score'), value: validateFieldValue(fraudScoreText), inline: true },
+                { name: validateFieldName('💻 User-Agent'), value: validateFieldValue(userAgent, 100), inline: false },
+                { name: validateFieldName('🌐 Idioma'), value: validateFieldValue(acceptLanguageValue.split(',')[0]), inline: true },
+                { name: validateFieldName('🔗 Referer'), value: validateFieldValue(refererValue !== 'Direto' ? refererValue : 'Direto', 80), inline: true },
+                { name: validateFieldName('👥 Cargos Recebidos'), value: validateFieldValue(rolesText), inline: false }
             ];
+            
+            // Remove apenas fields que não têm valor ou estão completamente vazios
+            const validFields = fields.filter(field => {
+                const value = field.value;
+                if (!value) return false;
+                const valueStr = String(value).trim();
+                return valueStr.length > 0;
+            });
             
             const registroEmbed = await createEmbed({
                 title: '✅ Registro Realizado com Sucesso!',
                 description: `O usuário **${member.user.tag}** se registrou via site.`,
                 color: '#22C55E',
-                fields: fields
+                fields: validFields
             }, registroCode.guild_id);
 
             try {

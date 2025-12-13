@@ -6,12 +6,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const btnLoader = document.getElementById('btnLoader');
     const alert = document.getElementById('alert');
 
-    const urlParams = new URLSearchParams(window.location.search);
-    const codeFromUrl = urlParams.get('code');
-    if (codeFromUrl) {
-        codeInput.value = codeFromUrl.toUpperCase();
-    }
-
     codeInput.addEventListener('input', (e) => {
         e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
     });
