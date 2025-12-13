@@ -11,10 +11,6 @@ function getTicketMenu() {
                 .setPlaceholder('Selecione uma opção...')
                 .addOptions([
                     {
-                        label: 'Excluir Ticket',
-                        value: 'excluir',
-                    },
-                    {
                         label: 'Adicionar Membro',
                         description: 'Clique para adicionar um membro ao ticket.',
                         value: 'adicionar',
@@ -50,14 +46,6 @@ async function handleSelectMenu(interaction, client) {
         const value = interaction.values[0];
 
         switch (value) {
-            case 'excluir':
-                try {
-                    await channel.delete();
-                    await Ticket.delete(channel.id);
-                } catch (error) {
-                    console.error('Erro ao excluir o canal:', error);
-                }
-                break;
             case 'adicionar':
                 await interaction.deferReply({ flags: MessageFlags.Ephemeral });
                 await interaction.followUp({
@@ -338,7 +326,14 @@ async function setupTicket(channel, userId, roleStaff, interaction, guildConfig)
 }
 
 async function handleTransferTicket(interaction, channel, guildConfig) {
-    const teamRoleId = guildConfig.roles?.ticketTeamRole;
+    let teamRoleId = guildConfig?.roles?.ticketTeamRole;
+    
+    if (!teamRoleId) {
+        const { clearCache } = require('../utils/getConfig');
+        clearCache(interaction.guild.id);
+        const freshConfig = await getGuildConfig(interaction.guild.id);
+        teamRoleId = freshConfig?.roles?.ticketTeamRole;
+    }
     
     if (!teamRoleId) {
         return await interaction.reply({
@@ -355,7 +350,6 @@ async function handleTransferTicket(interaction, channel, guildConfig) {
         });
     }
 
-    
     const teamMembers = teamRole.members.filter(member => !member.user.bot);
     
     if (teamMembers.size === 0) {

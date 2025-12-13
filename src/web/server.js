@@ -35,6 +35,11 @@ function createWebServer(client) {
 
     app.use('/api/', limiter);
 
+    // Rota para favicon.ico - retorna 204 (No Content) para evitar erro 404
+    app.get('/favicon.ico', (req, res) => {
+        res.status(204).end();
+    });
+
     app.get('/registro', async (req, res) => {
         try {
             const code = req.query.code;
@@ -220,17 +225,25 @@ function createWebServer(client) {
     });
 
     app.post('/api/registrar', async (req, res) => {
+        let registroCode = null;
+        let member = null;
+        let rolesAssigned = [];
+        let rolesFailed = [];
+        
         try {
             const { code } = req.body;
             const requestInfo = extractRequestInfo(req);
             const { ipAddress, userAgent, acceptLanguage, referer } = requestInfo;
 
-            const registroCode = await RegistroCode.getByCode(code);
+            logger.info(`[REGISTRO] Iniciando processo de registro - Code: ${code}, IP: ${ipAddress}`);
+
+            registroCode = await RegistroCode.getByCode(code);
             if (!registroCode) {
+                logger.warning(`[REGISTRO] Código não encontrado ou expirado: ${code}`);
                 return res.json({ success: false, error: 'Código inválido ou expirado' });
             }
 
-            logger.info(`Tentativa de registro: Code=${code}, IP=${ipAddress}, User=${registroCode.user_id}`);
+            logger.info(`[REGISTRO] Código válido encontrado - User: ${registroCode.user_id}, Guild: ${registroCode.guild_id}`);
 
             const ipInfo = await getIPInfo(ipAddress);
             logger.info(`Dados do IP consultados: ${ipAddress} - País: ${ipInfo.country || 'N/A'}, Cidade: ${ipInfo.city || 'N/A'}`);
@@ -283,11 +296,49 @@ function createWebServer(client) {
                 return res.json({ success: false, error: 'Membro não encontrado' });
             }
 
-            const roles = registroConfig.roles.map(roleId => guild.roles.cache.get(roleId)).filter(role => role);
+            logger.info(`[REGISTRO] Buscando cargos - IDs configurados: ${registroConfig.roles.join(', ')}`);
+            const roles = registroConfig.roles.map(roleId => {
+                const role = guild.roles.cache.get(roleId);
+                if (!role) {
+                    logger.warning(`[REGISTRO] Cargo não encontrado no cache: ${roleId}`);
+                }
+                return role;
+            }).filter(role => role);
             
-            try {
-                await member.roles.add(roles);
-            } catch (error) {
+            logger.info(`[REGISTRO] Cargos válidos encontrados: ${roles.length} de ${registroConfig.roles.length} - Nomes: ${roles.map(r => r.name).join(', ')}`);
+            
+            if (roles.length === 0) {
+                logger.error(`[REGISTRO] Nenhum cargo válido encontrado para atribuir`);
+                await RegistroLog.create({
+                    userId: registroCode.user_id,
+                    guildId: registroCode.guild_id,
+                    code: code,
+                    ipAddress: ipAddress,
+                    userAgent: userAgent,
+                    status: 'error',
+                    blockedReason: 'Nenhum cargo válido encontrado para atribuir'
+                });
+
+                return res.json({ success: false, error: 'Nenhum cargo válido encontrado' });
+            }
+
+            // Adiciona cargos um por um para evitar erro "Received one or more errors"
+            logger.info(`[REGISTRO] Iniciando atribuição de ${roles.length} cargo(s) ao usuário ${member.user.tag}`);
+            for (const role of roles) {
+                try {
+                    logger.info(`[REGISTRO] Tentando adicionar cargo: ${role.name} (${role.id})`);
+                    await member.roles.add(role);
+                    rolesAssigned.push(role.id);
+                    logger.success(`[REGISTRO] Cargo adicionado com sucesso: ${role.name} (${role.id})`);
+                } catch (error) {
+                    logger.error(`[REGISTRO] Erro ao adicionar cargo ${role.name} (${role.id}): ${error.message} - Code: ${error.code} - Stack: ${error.stack}`);
+                    rolesFailed.push({ roleId: role.id, roleName: role.name, error: error.message, code: error.code });
+                }
+            }
+            
+            logger.info(`[REGISTRO] Resultado da atribuição - Sucesso: ${rolesAssigned.length}, Falhas: ${rolesFailed.length}`);
+
+            if (rolesAssigned.length === 0) {
                 await RegistroLog.create({
                     userId: registroCode.user_id,
                     guildId: registroCode.guild_id,
@@ -301,40 +352,66 @@ function createWebServer(client) {
                     city: vpnCheck.city,
                     rolesAssigned: [],
                     status: 'error',
-                    blockedReason: `Erro ao atribuir cargos: ${error.message}`
+                    blockedReason: `Erro ao atribuir cargos: ${rolesFailed.map(f => f.error).join('; ')}`
                 });
 
-                return res.json({ success: false, error: 'Erro ao atribuir cargos' });
+                return res.json({ success: false, error: 'Erro ao atribuir cargos. Verifique as permissões do bot.' });
+            }
+
+            if (rolesFailed.length > 0) {
+                logger.warning(`Alguns cargos falharam ao serem atribuídos ao usuário ${member.user.tag}: ${rolesFailed.map(f => `${f.roleName} (${f.error})`).join(', ')}`);
             }
 
             const guildConfig = await require('../utils/getConfig').getGuildConfig(registroCode.guild_id);
             const roleToRemove = guildConfig?.roles?.autoRole;
             if (roleToRemove) {
-                const roleToRemoveInstance = guild.roles.cache.get(roleToRemove);
-                if (roleToRemoveInstance) {
-                    await member.roles.remove(roleToRemoveInstance).catch(() => {});
+                try {
+                    logger.info(`[REGISTRO] Tentando remover autoRole: ${roleToRemove}`);
+                    const roleToRemoveInstance = guild.roles.cache.get(roleToRemove);
+                    if (roleToRemoveInstance) {
+                        await member.roles.remove(roleToRemoveInstance);
+                        logger.success(`[REGISTRO] AutoRole removido com sucesso: ${roleToRemoveInstance.name}`);
+                    } else {
+                        logger.warning(`[REGISTRO] AutoRole não encontrado no cache: ${roleToRemove}`);
+                    }
+                } catch (error) {
+                    logger.warning(`[REGISTRO] Erro ao remover autoRole: ${error.message}`);
                 }
             }
 
-            await RegistroCode.markAsUsed(code);
+            try {
+                logger.info(`[REGISTRO] Marcando código como usado: ${code}`);
+                await RegistroCode.markAsUsed(code);
+                logger.success(`[REGISTRO] Código marcado como usado com sucesso`);
+            } catch (error) {
+                logger.error(`[REGISTRO] Erro ao marcar código como usado: ${error.message}`);
+                // Não retorna erro aqui, pois os cargos já foram atribuídos
+            }
 
-            await RegistroLog.create({
-                userId: registroCode.user_id,
-                guildId: registroCode.guild_id,
-                code: code,
-                ipAddress: ipAddress,
-                userAgent: userAgent,
-                isVpn: vpnCheck.isVpn || ipInfo.isVpn,
-                vpnProvider: vpnCheck.provider || ipInfo.isp,
-                isProxy: vpnCheck.isProxy || ipInfo.isProxy,
-                isTor: vpnCheck.isTor || ipInfo.isTor,
-                country: ipInfo.countryCode || vpnCheck.country,
-                city: ipInfo.city || vpnCheck.city,
-                providerName: ipInfo.isp || ipInfo.organization || vpnCheck.provider,
-                rolesAssigned: roles.map(r => r.id),
-                status: 'success',
-                ipInfo: ipInfo
-            });
+            try {
+                logger.info(`[REGISTRO] Criando log de registro`);
+                await RegistroLog.create({
+                    userId: registroCode.user_id,
+                    guildId: registroCode.guild_id,
+                    code: code,
+                    ipAddress: ipAddress,
+                    userAgent: userAgent,
+                    isVpn: vpnCheck.isVpn || ipInfo.isVpn,
+                    vpnProvider: vpnCheck.provider || ipInfo.isp,
+                    isProxy: vpnCheck.isProxy || ipInfo.isProxy,
+                    isTor: vpnCheck.isTor || ipInfo.isTor,
+                    country: ipInfo.countryCode || vpnCheck.country,
+                    city: ipInfo.city || vpnCheck.city,
+                    providerName: ipInfo.isp || ipInfo.organization || vpnCheck.provider,
+                    rolesAssigned: rolesAssigned,
+                    status: 'success',
+                    ipInfo: ipInfo
+                });
+                logger.success(`[REGISTRO] Log criado com sucesso`);
+            } catch (error) {
+                logger.error(`[REGISTRO] Erro ao criar log: ${error.message}`);
+                // Não retorna erro aqui, pois o registro já foi processado
+            }
 
             const { createEmbed } = require('../utils/embeds');
             const timestamp = Math.floor(Date.now() / 1000);
@@ -375,7 +452,7 @@ function createWebServer(client) {
                 { name: '💻 User-Agent', value: userAgent ? userAgent.substring(0, 100) : 'N/A', inline: false },
                 { name: '🌐 Idioma', value: acceptLanguageValue.split(',')[0] || 'N/A', inline: true },
                 { name: '🔗 Referer', value: refererValue !== 'Direto' ? refererValue.substring(0, 80) : refererValue, inline: true },
-                { name: '👥 Cargos Recebidos', value: roles.map(role => `• ${role.name}`).join('\n') || 'Nenhum', inline: false }
+                { name: '👥 Cargos Recebidos', value: roles.filter(r => rolesAssigned.includes(r.id)).map(role => `• ${role.name}`).join('\n') || 'Nenhum', inline: false }
             ];
             
             const registroEmbed = await createEmbed({
@@ -385,15 +462,24 @@ function createWebServer(client) {
                 fields: fields
             }, registroCode.guild_id);
 
-            const logChannel = guild.channels.cache.get(guildConfig?.channels?.registroLog);
-            if (logChannel) {
-                await logChannel.send({ embeds: [registroEmbed] }).catch(() => {});
+            try {
+                const logChannel = guild.channels.cache.get(guildConfig?.channels?.registroLog);
+                if (logChannel) {
+                    logger.info(`[REGISTRO] Enviando embed para canal de log: ${logChannel.id}`);
+                    await logChannel.send({ embeds: [registroEmbed] });
+                    logger.success(`[REGISTRO] Embed enviado para canal de log com sucesso`);
+                } else {
+                    logger.warning(`[REGISTRO] Canal de log não encontrado: ${guildConfig?.channels?.registroLog}`);
+                }
+            } catch (error) {
+                logger.error(`[REGISTRO] Erro ao enviar embed para canal de log: ${error.message}`);
             }
 
             try {
+                logger.info(`[REGISTRO] Criando embed de DM para usuário`);
                 const userDMEmbed = await createEmbed({
                     title: '✅ Registro Realizado com Sucesso!',
-                    description: `Parabéns! Você foi registrado com sucesso no servidor **${guild.name}**!\n\n**Cargos recebidos:**\n${roles.map(role => `• ${role.name}`).join('\n')}`,
+                    description: `Parabéns! Você foi registrado com sucesso no servidor **${guild.name}**!\n\n**Cargos recebidos:**\n${roles.filter(r => rolesAssigned.includes(r.id)).map(role => `• ${role.name}`).join('\n')}`,
                     color: '#57F287',
                     fields: [
                         { name: '🌐 Servidor', value: guild.name, inline: true },
@@ -403,16 +489,42 @@ function createWebServer(client) {
 
                 const userDMChannel = await member.user.createDM().catch(() => null);
                 if (userDMChannel) {
-                    await userDMChannel.send({ embeds: [userDMEmbed] }).catch(() => {});
+                    logger.info(`[REGISTRO] Enviando DM para usuário: ${member.user.tag}`);
+                    await userDMChannel.send({ embeds: [userDMEmbed] });
+                    logger.success(`[REGISTRO] DM enviada com sucesso`);
+                } else {
+                    logger.warning(`[REGISTRO] Não foi possível criar DM para ${member.user.tag}`);
                 }
             } catch (error) {
-                logger.warning(`Não foi possível enviar DM de confirmação para ${member.user.tag}: ${error.message}`);
+                logger.warning(`[REGISTRO] Erro ao enviar DM de confirmação para ${member.user.tag}: ${error.message}`);
             }
 
+            logger.success(`[REGISTRO] Processo de registro concluído com sucesso - User: ${member.user.tag}, Cargos: ${rolesAssigned.length}`);
             res.json({ success: true, message: 'Registro realizado com sucesso!', userId: registroCode.user_id });
         } catch (error) {
-            logger.error(`Erro ao finalizar registro: ${error.message}`);
-            res.json({ success: false, error: 'Erro ao finalizar registro' });
+            logger.error(`[REGISTRO] Erro crítico ao finalizar registro: ${error.message}`);
+            logger.error(`[REGISTRO] Stack trace: ${error.stack}`);
+            logger.error(`[REGISTRO] Detalhes - Code: ${code}, User: ${registroCode?.user_id || 'N/A'}, Cargos atribuídos: ${rolesAssigned.length}, Cargos falhados: ${rolesFailed.length}`);
+            
+            // Tenta criar log de erro
+            try {
+                if (registroCode) {
+                    await RegistroLog.create({
+                        userId: registroCode.user_id,
+                        guildId: registroCode.guild_id,
+                        code: code || 'N/A',
+                        ipAddress: ipAddress || 'N/A',
+                        userAgent: userAgent || 'N/A',
+                        rolesAssigned: rolesAssigned,
+                        status: 'error',
+                        blockedReason: `Erro crítico: ${error.message}`
+                    });
+                }
+            } catch (logError) {
+                logger.error(`[REGISTRO] Erro ao criar log de erro: ${logError.message}`);
+            }
+            
+            res.json({ success: false, error: `Erro ao finalizar registro: ${error.message}` });
         }
     });
 
@@ -424,7 +536,6 @@ function createWebServer(client) {
         res.sendFile(path.join(__dirname, 'public', 'erro.html'));
     });
 
-    // Render requer binding em 0.0.0.0 para receber requisições
     const server = app.listen(PORT, '0.0.0.0', () => {
         logger.success(`Servidor web iniciado na porta ${PORT}`);
         logger.info(`URL do site: ${WEB_URL}`);

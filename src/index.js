@@ -44,16 +44,22 @@ async function startBot() {
     try {
         const dbInitialized = await initializeDatabase();
         if (!dbInitialized) {
-            logger.error('Falha ao inicializar banco de dados. O bot pode não funcionar corretamente.');
+            logger.error('⚠️ Falha ao inicializar banco de dados. Algumas funcionalidades podem não funcionar.');
+            logger.warning('   O bot continuará iniciando, mas funcionalidades que dependem do banco podem falhar.');
         }
 
+        // Carrega avaliações mesmo se o banco falhou (já trata erro internamente)
         await loadAvaliacoes(client);
+        
         loadCommands(client);
         loadEvents(client);
 
         await client.login(config.token);
     } catch (error) {
         logger.error(`Erro ao iniciar bot: ${error.message}`);
+        if (error.stack) {
+            console.error(error.stack);
+        }
         process.exit(1);
     }
 }

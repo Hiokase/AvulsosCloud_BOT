@@ -13,9 +13,23 @@ async function handleRegisterInteraction(client, interaction) {
         if (customId !== 'register') return;
 
         const registroConfig = await RegistroConfig.get(interaction.guild.id);
-        if (!registroConfig || !registroConfig.roles) {
+        const missingConfig = [];
+        
+        if (!registroConfig) {
+            missingConfig.push('❌ Cargos de Registro');
+        } else if (!registroConfig.roles || !Array.isArray(registroConfig.roles) || registroConfig.roles.length === 0) {
+            missingConfig.push('❌ Cargos de Registro');
+        }
+        
+        if (missingConfig.length > 0) {
+            const guildConfig = await getGuildConfig(interaction.guild.id);
+            const channels = guildConfig?.channels || {};
+            if (!channels.registroLog) {
+                missingConfig.push('❌ Canal de Log de Registro');
+            }
+            
             return await interaction.reply({ 
-                content: 'Erro: Sistema de registro não configurado.', 
+                content: `**Erro: Sistema de registro não configurado.**\n\n**O que falta configurar:**\n${missingConfig.join('\n')}\n\nConfigure em \`/configurar\` > **Registro**.`, 
                 flags: MessageFlags.Ephemeral 
             }).catch(() => {});
         }
@@ -81,9 +95,23 @@ async function handleModalSubmit(client, interaction) {
         if (customId !== 'verification_modal') return;
 
         const registroConfig = await RegistroConfig.get(interaction.guild.id);
-        if (!registroConfig || !registroConfig.roles) {
+        const missingConfig = [];
+        
+        if (!registroConfig) {
+            missingConfig.push('❌ Cargos de Registro');
+        } else if (!registroConfig.roles || !Array.isArray(registroConfig.roles) || registroConfig.roles.length === 0) {
+            missingConfig.push('❌ Cargos de Registro');
+        }
+        
+        if (missingConfig.length > 0) {
+            const guildConfig = await getGuildConfig(interaction.guild.id);
+            const channels = guildConfig?.channels || {};
+            if (!channels.registroLog) {
+                missingConfig.push('❌ Canal de Log de Registro');
+            }
+            
             return await interaction.reply({ 
-                content: 'Erro: Sistema de registro não configurado.', 
+                content: `**Erro: Sistema de registro não configurado.**\n\n**O que falta configurar:**\n${missingConfig.join('\n')}\n\nConfigure em \`/configurar\` > **Registro**.`, 
                 flags: MessageFlags.Ephemeral 
             }).catch(() => {});
         }

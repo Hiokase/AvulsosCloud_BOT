@@ -7,11 +7,25 @@ const { getGuildConfig } = require('../utils/getConfig');
 async function handleRegisterWebButton(interaction, client) {
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
-    const registroConfig = await require('../database/models/RegistroConfig').get(interaction.guild.id);
+    const RegistroConfig = require('../database/models/RegistroConfig');
+    const registroConfig = await RegistroConfig.get(interaction.guild.id);
+    const missingConfig = [];
     
-    if (!registroConfig || !registroConfig.roles || registroConfig.roles.length === 0) {
+    if (!registroConfig) {
+        missingConfig.push('❌ Cargos de Registro');
+    } else if (!registroConfig.roles || !Array.isArray(registroConfig.roles) || registroConfig.roles.length === 0) {
+        missingConfig.push('❌ Cargos de Registro');
+    }
+    
+    const guildConfig = await getGuildConfig(interaction.guild.id);
+    const channels = guildConfig?.channels || {};
+    if (!channels.registroLog) {
+        missingConfig.push('❌ Canal de Log de Registro');
+    }
+    
+    if (missingConfig.length > 0) {
         return await interaction.followUp({
-            embeds: [await errorEmbed('Sistema de registro não configurado. Entre em contato com a administração.', interaction.guild.id)],
+            embeds: [await errorEmbed(`**Sistema de registro não configurado.**\n\n**O que falta configurar:**\n${missingConfig.join('\n')}\n\nConfigure em \`/configurar\` > **Registro**.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
     }

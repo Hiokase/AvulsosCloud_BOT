@@ -72,12 +72,18 @@ function cacheConfigMessage(interaction, configType) {
 
 async function updateConfigMessage(interaction, configType) {
     try {
-        if (interaction.ephemeral || interaction.message?.ephemeral) {
+        if (interaction.ephemeral) {
             return;
         }
 
         const cached = configMessageCache.get(interaction.guild.id);
-        if (!cached) return;
+        if (!cached) {
+            if (interaction.message) {
+                cacheConfigMessage(interaction, configType);
+                return;
+            }
+            return;
+        }
 
         let channel = interaction.guild.channels.cache.get(cached.channelId);
         
@@ -169,8 +175,8 @@ async function handleConfigButton(interaction, client) {
         return;
     }
 
-    if (customId.includes('_') && !['tickets', 'registro', 'avaliacoes', 'ofertas', 'logs', 'cargos', 'cores', 'rodape', 'api', 'presence'].includes(configType) && !customId.startsWith('config_registro_') && !customId.startsWith('config_presence_')) {
-        await handleNewConfigSpecificButton(interaction, customId, client);
+    if (customId.includes('_') && !['tickets', 'registro', 'avaliacoes', 'ofertas', 'logs', 'cargos', 'cores', 'rodape', 'api', 'presence', 'moderacao', 'automod', 'levels', 'economy', 'giveaway', 'sugestoes', 'lembretes', 'enquetes', 'welcome', 'leave', 'birthday', 'advanced_logs'].includes(configType) && !customId.startsWith('config_registro_') && !customId.startsWith('config_presence_')) {
+        await handleConfigSpecificButton(interaction, customId);
         return;
     }
     
@@ -439,6 +445,91 @@ async function handleConfigSpecificButton(interaction, customId) {
     } else if (customId === 'config_cores_select') {
         await interaction.deferUpdate();
         return;
+    } else if (customId === 'config_levels_toggle') {
+        const { getGuildConfig } = require('../utils/getConfig');
+        const GuildConfig = require('../database/models/GuildConfig');
+        const { successEmbed } = require('../utils/embeds');
+        const guildConfig = await getGuildConfig(interaction.guild.id);
+        const levelsConfig = guildConfig?.levels || {};
+        const newState = !levelsConfig.enabled;
+        
+        await GuildConfig.createOrUpdate(interaction.guild.id, {
+            levels: { ...levelsConfig, enabled: newState }
+        });
+        
+        await interaction.reply({
+            embeds: [await successEmbed(`Sistema de levels ${newState ? 'ativado' : 'desativado'}.`, interaction.guild.id)],
+            flags: MessageFlags.Ephemeral
+        });
+        await updateConfigMessage(interaction, 'levels');
+    } else if (customId === 'config_welcome_toggle') {
+        const { getGuildConfig } = require('../utils/getConfig');
+        const GuildConfig = require('../database/models/GuildConfig');
+        const { successEmbed } = require('../utils/embeds');
+        const guildConfig = await getGuildConfig(interaction.guild.id);
+        const welcomeConfig = guildConfig?.welcome || {};
+        const newState = !welcomeConfig.enabled;
+        
+        await GuildConfig.createOrUpdate(interaction.guild.id, {
+            welcome: { ...welcomeConfig, enabled: newState }
+        });
+        
+        await interaction.reply({
+            embeds: [await successEmbed(`Sistema de boas-vindas ${newState ? 'ativado' : 'desativado'}.`, interaction.guild.id)],
+            flags: MessageFlags.Ephemeral
+        });
+        await updateConfigMessage(interaction, 'welcome');
+    } else if (customId === 'config_leave_toggle') {
+        const { getGuildConfig } = require('../utils/getConfig');
+        const GuildConfig = require('../database/models/GuildConfig');
+        const { successEmbed } = require('../utils/embeds');
+        const guildConfig = await getGuildConfig(interaction.guild.id);
+        const leaveConfig = guildConfig?.leave || {};
+        const newState = !leaveConfig.enabled;
+        
+        await GuildConfig.createOrUpdate(interaction.guild.id, {
+            leave: { ...leaveConfig, enabled: newState }
+        });
+        
+        await interaction.reply({
+            embeds: [await successEmbed(`Sistema de saída ${newState ? 'ativado' : 'desativado'}.`, interaction.guild.id)],
+            flags: MessageFlags.Ephemeral
+        });
+        await updateConfigMessage(interaction, 'leave');
+    } else if (customId === 'config_birthday_toggle') {
+        const { getGuildConfig } = require('../utils/getConfig');
+        const GuildConfig = require('../database/models/GuildConfig');
+        const { successEmbed } = require('../utils/embeds');
+        const guildConfig = await getGuildConfig(interaction.guild.id);
+        const birthdayConfig = guildConfig?.birthday || {};
+        const newState = !birthdayConfig.enabled;
+        
+        await GuildConfig.createOrUpdate(interaction.guild.id, {
+            birthday: { ...birthdayConfig, enabled: newState }
+        });
+        
+        await interaction.reply({
+            embeds: [await successEmbed(`Sistema de aniversário ${newState ? 'ativado' : 'desativado'}.`, interaction.guild.id)],
+            flags: MessageFlags.Ephemeral
+        });
+        await updateConfigMessage(interaction, 'birthday');
+    } else if (customId === 'config_advanced_logs_toggle') {
+        const { getGuildConfig } = require('../utils/getConfig');
+        const GuildConfig = require('../database/models/GuildConfig');
+        const { successEmbed } = require('../utils/embeds');
+        const guildConfig = await getGuildConfig(interaction.guild.id);
+        const logsConfig = guildConfig?.logs || {};
+        const newState = !logsConfig.enabled;
+        
+        await GuildConfig.createOrUpdate(interaction.guild.id, {
+            logs: { ...logsConfig, enabled: newState }
+        });
+        
+        await interaction.reply({
+            embeds: [await successEmbed(`Sistema de logs avançados ${newState ? 'ativado' : 'desativado'}.`, interaction.guild.id)],
+            flags: MessageFlags.Ephemeral
+        });
+        await updateConfigMessage(interaction, 'advanced_logs');
     }
 }
 
@@ -1162,20 +1253,22 @@ async function handleTicketsTeamRoleModal(interaction) {
         });
     }
 
-    const { getGuildConfig } = require('../utils/getConfig');
-    const guildConfig = await getGuildConfig(interaction.guild.id);
-    const roles = guildConfig?.roles || {};
-    
-    await GuildConfig.createOrUpdate(interaction.guild.id, {
-        roles: { ...roles, ticketTeamRole: roleId }
-    });
+    await GuildConfig.updateRole(interaction.guild.id, 'ticketTeamRole', roleId);
     
     clearCache(interaction.guild.id);
+    
     await interaction.reply({
         embeds: [await successEmbed(`Cargo da equipe configurado para ${role}.`, interaction.guild.id)],
         flags: MessageFlags.Ephemeral
     });
-    await updateConfigMessage(interaction, 'tickets');
+    
+    setImmediate(async () => {
+        try {
+            await updateConfigMessage(interaction, 'tickets');
+        } catch (error) {
+            console.error('Erro ao atualizar embed de tickets:', error);
+        }
+    });
 }
 
 async function handleTicketsMentionRolesModal(interaction) {
@@ -1195,20 +1288,22 @@ async function handleTicketsMentionRolesModal(interaction) {
         });
     }
 
-    const { getGuildConfig } = require('../utils/getConfig');
-    const guildConfig = await getGuildConfig(interaction.guild.id);
-    const roles = guildConfig?.roles || {};
-    
-    await GuildConfig.createOrUpdate(interaction.guild.id, {
-        roles: { ...roles, ticketMentionRoles: validRoles }
-    });
+    await GuildConfig.updateRole(interaction.guild.id, 'ticketMentionRoles', validRoles);
     
     clearCache(interaction.guild.id);
+    
     await interaction.reply({
         embeds: [await successEmbed(`${validRoles.length} cargo(s) configurado(s) para mencionar ao criar tickets.`, interaction.guild.id)],
         flags: MessageFlags.Ephemeral
     });
-    await updateConfigMessage(interaction, 'tickets');
+    
+    setImmediate(async () => {
+        try {
+            await updateConfigMessage(interaction, 'tickets');
+        } catch (error) {
+            console.error('Erro ao atualizar embed de tickets:', error);
+        }
+    });
 }
 
 async function handleAvaliacoesModal(interaction) {
@@ -1620,7 +1715,9 @@ async function handleRegistroSpecificButton(interaction, customId) {
             embeds: [await successEmbed(`Anti-VPN ${!settings.anti_vpn_enabled ? 'ativado' : 'desativado'} com sucesso.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'registro');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'registro').catch(() => {});
+        }, 500);
     } else if (customId === 'config_registro_bloqueador') {
         const settings = await RegistroSettings.get(interaction.guild.id);
         await RegistroSettings.update(interaction.guild.id, { providerBlockerEnabled: !settings.provider_blocker_enabled });
@@ -1628,7 +1725,9 @@ async function handleRegistroSpecificButton(interaction, customId) {
             embeds: [await successEmbed(`Bloqueador de provedor ${!settings.provider_blocker_enabled ? 'ativado' : 'desativado'} com sucesso.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'registro');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'registro').catch(() => {});
+        }, 500);
     }
 }
 
@@ -1651,12 +1750,20 @@ async function handleRegistroModal(interaction) {
             });
         }
         
-        await RegistroConfig.update(interaction.guild.id, { roles: validRoles });
+        const updated = await RegistroConfig.update(interaction.guild.id, { roles: validRoles });
+        if (!updated) {
+            return await interaction.reply({
+                embeds: [await errorEmbed('Erro ao salvar configuração. Tente novamente.', interaction.guild.id)],
+                flags: MessageFlags.Ephemeral
+            });
+        }
         await interaction.reply({
             embeds: [await successEmbed(`${validRoles.length} cargo(s) configurado(s) com sucesso.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'registro');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'registro').catch(() => {});
+        }, 500);
     } else if (customId === 'config_registro_log_modal') {
         const channelId = interaction.fields.getTextInputValue('channel_id');
         const channel = interaction.guild.channels.cache.get(channelId);
@@ -1674,7 +1781,9 @@ async function handleRegistroModal(interaction) {
             embeds: [await successEmbed(`Canal de log de registro configurado para ${channel}.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'registro');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'registro').catch(() => {});
+        }, 500);
     } else if (customId === 'config_registro_autorole_modal') {
         const roleId = interaction.fields.getTextInputValue('role_id');
         const role = interaction.guild.roles.cache.get(roleId);
@@ -1692,7 +1801,9 @@ async function handleRegistroModal(interaction) {
             embeds: [await successEmbed(`Cargo automático configurado para ${role}.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'registro');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'registro').catch(() => {});
+        }, 500);
     } else if (customId === 'config_registro_url_modal') {
         const url = interaction.fields.getTextInputValue('url');
         await RegistroSettings.update(interaction.guild.id, { webUrl: url });
@@ -1700,7 +1811,9 @@ async function handleRegistroModal(interaction) {
             embeds: [await successEmbed(`URL do site configurada para: ${url}`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'registro');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'registro').catch(() => {});
+        }, 500);
     } else if (customId === 'config_registro_expiry_modal') {
         const minutes = parseInt(interaction.fields.getTextInputValue('minutes'));
         if (isNaN(minutes) || minutes < 5 || minutes > 60) {
@@ -1714,7 +1827,9 @@ async function handleRegistroModal(interaction) {
             embeds: [await successEmbed(`Tempo de expiração configurado para ${minutes} minutos.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'registro');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'registro').catch(() => {});
+        }, 500);
     } else if (customId === 'config_registro_provedores_add_modal') {
         const provedor = interaction.fields.getTextInputValue('provedor');
         const settings = await RegistroSettings.get(interaction.guild.id);
@@ -1733,7 +1848,9 @@ async function handleRegistroModal(interaction) {
             embeds: [await successEmbed(`Provedor "${provedor}" adicionado à lista de bloqueados.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'registro');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'registro').catch(() => {});
+        }, 500);
     } else if (customId === 'config_registro_provedores_remove_modal') {
         const provedor = interaction.fields.getTextInputValue('provedor');
         const settings = await RegistroSettings.get(interaction.guild.id);
@@ -1752,7 +1869,9 @@ async function handleRegistroModal(interaction) {
             embeds: [await successEmbed(`Provedor "${provedor}" removido da lista de bloqueados.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'registro');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'registro').catch(() => {});
+        }, 500);
     } else if (customId === 'config_registro_ips_banir_modal') {
         const ip = interaction.fields.getTextInputValue('ip');
         const motivo = interaction.fields.getTextInputValue('motivo') || 'Sem motivo especificado';
@@ -1762,7 +1881,9 @@ async function handleRegistroModal(interaction) {
             embeds: [await successEmbed(`IP ${ip} foi banido com sucesso.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'registro');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'registro').catch(() => {});
+        }, 500);
     } else if (customId === 'config_registro_ips_desbanir_modal') {
         const ip = interaction.fields.getTextInputValue('ip');
         await BannedIP.delete(ip);
@@ -1770,7 +1891,9 @@ async function handleRegistroModal(interaction) {
             embeds: [await successEmbed(`IP ${ip} foi desbanido com sucesso.`, interaction.guild.id)],
             flags: MessageFlags.Ephemeral
         });
-        await updateConfigMessage(interaction, 'registro');
+        setTimeout(() => {
+            updateConfigMessage(interaction, 'registro').catch(() => {});
+        }, 500);
     }
 }
 

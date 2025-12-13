@@ -7,8 +7,14 @@ const loadAvaliacoes = async (client) => {
     try {
         const userIds = await Avaliacao.getAll();
         client.avaliacoes = new Set(userIds);
+        console.log(`✅ Carregadas ${client.avaliacoes.size} avaliações do banco de dados`);
     } catch (error) {
-        console.error('Erro ao carregar avaliações do banco:', error);
+        // Se o erro for de conexão, apenas loga e continua sem quebrar o bot
+        if (error.code === 'ECONNREFUSED' || error.message?.includes('ECONNREFUSED')) {
+            console.warn('⚠️ Banco de dados não disponível. Avaliações não foram carregadas. O bot continuará funcionando.');
+        } else {
+            console.error('Erro ao carregar avaliações do banco:', error.message);
+        }
         client.avaliacoes = new Set();
     }
 };

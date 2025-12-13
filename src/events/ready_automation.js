@@ -154,19 +154,19 @@ async function checkExpiredPolls(client) {
         for (const poll of expiredPolls) {
             try {
                 const guild = client.guilds.cache.get(poll.guild_id);
-                if (!guild) continue;
+                if (!guild) {
+                    await Poll.end(poll.guild_id, poll.message_id);
+                    continue;
+                }
 
                 const channel = guild.channels.cache.get(poll.channel_id);
-                if (!channel) continue;
-
-                const message = await channel.messages.fetch(poll.message_id).catch(() => null);
-                if (!message) {
+                if (!channel) {
                     await Poll.end(poll.guild_id, poll.message_id);
                     continue;
                 }
 
                 const votes = poll.votes || {};
-                const options = poll.options || [];
+                const options = Array.isArray(poll.options) ? poll.options : JSON.parse(poll.options || '[]');
                 const voteCounts = new Array(options.length).fill(0);
 
                 for (const userId in votes) {
@@ -176,8 +176,8 @@ async function checkExpiredPolls(client) {
                     }
                 }
 
-                const maxVotes = Math.max(...voteCounts);
-                const winners = voteCounts.map((count, index) => count === maxVotes ? index : -1).filter(i => i !== -1);
+                const maxVotes = Math.max(...voteCounts, 0);
+                const winners = voteCounts.map((count, index) => count === maxVotes && maxVotes > 0 ? index : -1).filter(i => i !== -1);
 
                 const { createEmbed } = require('../utils/embeds');
                 const guildConfig = await getGuildConfig(guild.id);
@@ -186,17 +186,31 @@ async function checkExpiredPolls(client) {
                     `**${index + 1}.** ${opt} - ${voteCounts[index]} voto(s)`
                 ).join('\n');
 
+                const winnersText = winners.length > 0 
+                    ? winners.map(i => options[i]).join(', ')
+                    : 'Nenhum voto registrado';
+
                 const embed = await createEmbed({
                     title: '📊 Enquete Finalizada',
-                    description: `**${poll.question}**\n\n${results}\n\n**Vencedor(es):** ${winners.map(i => options[i]).join(', ')}`,
+                    description: `**${poll.question}**\n\n${results}\n\n**Vencedor(es):** ${winnersText}`,
                     color: guildConfig?.colors?.primary || '#3498db'
                 }, guild.id);
 
-                await message.edit({ embeds: [embed], components: [] }).catch(() => {});
+                const message = await channel.messages.fetch(poll.message_id).catch(() => null);
+                if (message) {
+                    await message.edit({ embeds: [embed], components: [] }).catch(() => {});
+                } else {
+                    await channel.send({ embeds: [embed] }).catch(() => {});
+                }
 
                 await Poll.end(poll.guild_id, poll.message_id);
             } catch (error) {
                 logger.warning(`Erro ao processar enquete expirada: ${error.message}`);
+                try {
+                    await Poll.end(poll.guild_id, poll.message_id);
+                } catch (endError) {
+                    logger.warning(`Erro ao marcar enquete como finalizada: ${endError.message}`);
+                }
             }
         }
     } catch (error) {

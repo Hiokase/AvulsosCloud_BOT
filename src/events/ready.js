@@ -91,6 +91,10 @@ module.exports = {
         
         const { checkExpiredMutes, checkExpiredGiveaways, checkReminders, checkExpiredPolls } = require('./ready_automation');
         
+        await checkExpiredMutes(client);
+        await checkExpiredGiveaways(client);
+        await checkReminders(client);
+        await checkExpiredPolls(client);
         
         setInterval(async () => {
             await checkExpiredMutes(client);

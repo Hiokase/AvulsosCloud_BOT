@@ -89,7 +89,9 @@ function mergeWithDefaults(dbConfig) {
         roles: {
             staff: dbRoles.staff ?? defaults.roles.staff,
             autoRole: dbRoles.autoRole ?? defaults.roles.autoRole,
-            registro: dbRoles.registro ?? defaults.roles.registro
+            registro: dbRoles.registro ?? defaults.roles.registro,
+            ticketTeamRole: dbRoles.ticketTeamRole ?? null,
+            ticketMentionRoles: dbRoles.ticketMentionRoles ?? []
         },
         colors: {
             primary: dbColors.primary ?? defaults.colors.primary,

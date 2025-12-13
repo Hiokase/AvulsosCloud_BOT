@@ -40,14 +40,19 @@ class Poll {
     static async getExpired(limit = 50) {
         
         const result = await query(
-            `SELECT id, guild_id, channel_id, message_id, question, options, votes 
+            `SELECT id, guild_id, channel_id, message_id, question, options, votes, ends_at
              FROM polls 
              WHERE ended = false AND ends_at IS NOT NULL AND ends_at <= NOW()
              ORDER BY ends_at ASC
              LIMIT $1`,
             [limit]
         );
-        return result.rows;
+        
+        return result.rows.map(row => ({
+            ...row,
+            options: typeof row.options === 'string' ? JSON.parse(row.options) : row.options,
+            votes: typeof row.votes === 'string' ? JSON.parse(row.votes || '{}') : (row.votes || {})
+        }));
     }
 
     static async end(guildId, messageId) {
